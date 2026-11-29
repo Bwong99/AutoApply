@@ -106,20 +106,43 @@ export function jsonLdJobPosting(doc: Document): JobPosting | null {
   return null;
 }
 
-/** A posting's company, job title and posting date from its JSON-LD: empty where it has none. */
-export function postingFacts(doc: Document): { company: string; title: string; postedAt?: number } {
-  const ld = jsonLdJobPosting(doc);
+type Where = Pick<Location, "hostname" | "pathname">;
+
+const RE_LEGAL_SUFFIX =
+  /[,.]?\s+(inc|incorporated|llc|l\.l\.c|ltd|limited|corp|corporation|co|company|gmbh|plc|ulc|lp|llp|s\.?a)\.?$/i;
+
+/**
+ * The JSON-LD's hiring organization, or the brand the posting goes by when that's a legal entity it never names:
+ * Clio's Workday lists "Themis Solutions Inc." while its description says "Clio" throughout. The brand comes from an
+ * ATS address (Workday's tenant, Greenhouse's board), spelled as the description spells it.
+ */
+function ldCompany(ld: JobPosting | null, loc?: Where): string {
   const org = ld?.hiringOrganization;
+  const name = typeof org === "string" ? org : (org?.name ?? "");
+  if (!name || !loc || !ld?.description || !isAtsHost(loc.hostname, loc.pathname)) return name;
+  const desc = htmlToText(ld.description);
+  const core = collapse(name).replace(RE_LEGAL_SUFFIX, "").trim().toLowerCase();
+  if (!core || desc.toLowerCase().includes(core)) return name;
+  // Not the bare host label: Ashby's "jobs" or Greenhouse's "boards" would match any description.
+  const slug = companyFromHost(loc);
+  const said =
+    slug.length >= 3 && desc.match(new RegExp(String.raw`\b${slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\b`, "i"));
+  return said ? said[0] : name;
+}
+
+/** A posting's company, job title and posting date from its JSON-LD: empty where it has none. */
+export function postingFacts(doc: Document, loc?: Where): { company: string; title: string; postedAt?: number } {
+  const ld = jsonLdJobPosting(doc);
   const text = (s: unknown) => (typeof s === "string" ? collapse(s).slice(0, 200) : "");
   const posted = typeof ld?.datePosted === "string" ? Date.parse(ld.datePosted) : NaN;
   return {
-    company: text(typeof org === "string" ? org : org?.name),
+    company: text(ldCompany(ld, loc)),
     title: text(ld?.title),
     ...(posted > 0 && { postedAt: posted }),
   };
 }
 
-export function companyFromHost(loc: Location): string {
+export function companyFromHost(loc: Where): string {
   const host = loc.hostname.replace(/^(www|careers|jobs|apply)\./, "");
   if (isAtsHost(loc.hostname, loc.pathname)) {
     const seg = loc.pathname.split("/").filter(Boolean)[0];
@@ -282,14 +305,13 @@ function underTitle(doc: Document): string {
 export function extractJobContext(doc: Document = document, loc: Location = location): JobContext {
   const ld = jsonLdJobPosting(doc);
   const h1 = collapse(doc.querySelector("h1")?.textContent ?? "");
-  const org = ld?.hiringOrganization;
   const text = ld?.description ? htmlToText(ld.description).slice(0, 8000) : largestDescriptionBlock(doc);
   const where = (ld && ldLocation(ld)) || locationText(doc) || underTitle(doc);
   return {
     url: loc.href,
     title: doc.title,
     jobTitle: h1 || meta(doc, "og:title") || doc.title,
-    company: meta(doc, "og:site_name") || (typeof org === "string" ? org : (org?.name ?? "")) || companyFromHost(loc),
+    company: meta(doc, "og:site_name") || ldCompany(ld, loc) || companyFromHost(loc),
     text,
     ...(text ? {} : { header: headerText(doc) }),
     ...(where ? { location: where } : {}),

@@ -90,6 +90,17 @@ describe("add an application by its link", () => {
       expect(await readPosting("https://x.com/jobs/1")).toEqual({ company: "Acme", title: "Intern" });
       serve(page(`{"@type":"JobPosting","title":"Intern","hiringOrganization":"Acme","datePosted":"2026-11-01"}`));
       expect((await readPosting("https://x.com/jobs/1")).postedAt).toBe(Date.parse("2026-11-01"));
+      // A legal entity the posting never names goes by the brand its ATS address and description share.
+      const themis = `{"@type":"JobPosting","title":"Dev","hiringOrganization":{"name":"Themis Solutions Inc."},"description":"&lt;p&gt;Clio is the leader. Join Clions.&lt;/p&gt;"}`;
+      serve(page(themis));
+      expect((await readPosting("https://clio.wd3.myworkdayjobs.com/en-US/Site/job/Dev_R1")).company).toBe("Clio");
+      expect((await readPosting("https://x.com/jobs/1")).company).toBe("Themis Solutions Inc.");
+      serve(page(themis.replace("Join Clions", "See our jobs")));
+      expect((await readPosting("https://jobs.ashbyhq.com/themis/1")).company).toBe("Themis Solutions Inc.");
+      serve(page(themis.replace("Clio is", "Themis Solutions is Clio,")));
+      expect((await readPosting("https://clio.wd3.myworkdayjobs.com/en-US/Site/job/Dev_R1")).company).toBe(
+        "Themis Solutions Inc.",
+      );
       serve("<html><title>Careers</title></html>");
       expect(await readPosting("https://x.com/jobs/1")).toEqual({ company: "", title: "" });
       serve(page(`{"@type":"JobPosting","title":"Intern","hiringOrganization":"Acme"}`), false);

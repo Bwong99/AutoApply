@@ -9,7 +9,7 @@ export async function readPosting(url: string): Promise<{ company: string; title
     const r = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(10_000) });
     // Its JSON-LD blocks alone: parsing the whole page logs a CSP violation for each inline event handler in it.
     const blocks = r.ok ? (await r.text()).match(/<script[^>]*application\/ld\+json[^>]*>[\s\S]*?<\/script>/gi) : null;
-    return postingFacts(new DOMParser().parseFromString(blocks?.join("") ?? "", "text/html"));
+    return postingFacts(new DOMParser().parseFromString(blocks?.join("") ?? "", "text/html"), new URL(r.url || url));
   } catch {
     return { company: "", title: "" };
   }
