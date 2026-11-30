@@ -108,6 +108,28 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("worker start", () => {
+  it("a YOLO change made while the worker reads its settings wins over the stale read", async () => {
+    const yolo = { ...defaultYolo(), queries: ["Engineer"], boards: [], feeds: [] };
+    await chrome.storage.local.set({ yolo });
+    coordinator = await import("../../src/background/yolo");
+    runner = await import("../../src/background/yolo/runner");
+    const get = chrome.storage.local.get.bind(chrome.storage.local);
+    let turnOn = true;
+    // The read sees YOLO off; the change turning it on lands before that read resolves.
+    vi.spyOn(chrome.storage.local, "get").mockImplementation((async (keys: string | string[]) => {
+      const out = await get(keys);
+      if (turnOn && [keys].flat().includes("yolo")) {
+        turnOn = false;
+        await chrome.storage.local.set({ yolo: { ...yolo, enabled: true } });
+      }
+      return out;
+    }) as typeof chrome.storage.local.get);
+    await coordinator.initYolo({ serviceCtx: async () => ({}) as ServiceCtx });
+    expect(await status()).toMatchObject({ enabled: true });
+  });
+});
+
 describe("apply queued jobs", () => {
   it("stops and requeues an active application when the discovery relevance check hits a usage limit", async () => {
     // Import after resetModules, so the coordinator and test use the same error class.

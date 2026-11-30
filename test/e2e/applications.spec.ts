@@ -377,7 +377,16 @@ test("resume all's Stop hides once its run ends without the history changing", a
   await resumeAllButton(page, "Needs you").click();
   const stop = page.getByRole("group", { name: "Resume all", exact: true }).getByRole("button", { name: "Stop" });
   await expect(stop).toBeVisible();
-  await expect.poll(() => sw.evaluate(async () => !!(await chrome.storage.session.get("yoloRun")).yoloRun)).toBe(true);
+  // Its page's first step saved: removed any sooner, that save would write the run back.
+  await expect
+    .poll(() =>
+      sw.evaluate(
+        async () =>
+          ((await chrome.storage.session.get("yoloRun")).yoloRun as { steps?: string[] } | undefined)?.steps?.length ??
+          0,
+      ),
+    )
+    .toBeGreaterThan(0);
   // As a run parked for the user ends: recorded first, then gone, with nothing queued after it.
   await sw.evaluate(() => chrome.storage.session.remove("yoloRun"));
   await expect(stop).toBeHidden();

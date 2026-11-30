@@ -124,6 +124,8 @@ type Handler<T extends Message["type"]> = (
 
 export interface YoloDeps {
   serviceCtx: (task?: AiTask) => Promise<ServiceCtx | { error: ApiError }>;
+  /** Storage migrated and the worker's settings loaded: YOLO reads its own state only after. */
+  started?: Promise<unknown>;
 }
 
 let yolo: Yolo = defaultYolo();
@@ -1961,12 +1963,16 @@ async function rekeySmartRecruiters() {
 
 export function initYolo(d: YoloDeps) {
   deps = d;
-  orphanChecked = failSourceCheck("Stopped partway (the browser closed or the extension restarted)").catch(
-    () => undefined,
-  );
+  const started = Promise.resolve(d.started);
+  orphanChecked = started
+    .then(() => failSourceCheck("Stopped partway (the browser closed or the extension restarted)"))
+    .catch(() => undefined);
   let loaded = false;
-  const ready = store.get("yolo").then(async (y) => {
-    yolo = y;
+  let changed = false;
+  const ready = started.then(async () => {
+    const y = await store.get("yolo");
+    // A change can arrive before this read resolves: it is newer, so it wins.
+    if (!changed) yolo = y;
     loaded = true;
     await rekeySmartRecruiters();
     await initReviewTabs(() => {
@@ -1979,6 +1985,7 @@ export function initYolo(d: YoloDeps) {
   });
   store.onChange(["yolo"], (c) => {
     const prev = yolo;
+    changed = true;
     yolo = c.yolo ?? yolo;
     // A sign-in source just turned on (YOLO on or off): its settings note shows now, not at the next turn-on or batch.
     // Before the settings load, `prev` is the defaults, so every source that's on is checked.
@@ -1989,7 +1996,7 @@ export function initYolo(d: YoloDeps) {
     // New searches: re-read the feeds in full at the next check, not only what changed since the last one.
     const search = (y: Yolo) => JSON.stringify([y.queries, y.locations, y.remoteOk, y.excludeTitleWords, y.feeds]);
     if (search(prev) !== search(yolo)) void store.set({ feedCache: {} });
-    void schedule().then(() => pump());
+    void ready.then(() => schedule()).then(() => pump());
   });
   chrome.alarms.onAlarm.addListener(
     (a) =>

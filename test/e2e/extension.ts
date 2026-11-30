@@ -1,6 +1,7 @@
 // Playwright fixtures: a persistent Chromium context with the unpacked extension from dist/,
 // the Gemini mock routed in, and helpers to seed storage through the service worker.
 import { test as base, chromium, expect, type BrowserContext, type Page, type Worker } from "@playwright/test";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { MockGemini } from "../mockGemini";
 import { SCHEMA_VERSION } from "../../src/shared/storage";
@@ -133,9 +134,27 @@ export const test = base.extend<{
     await use(context);
     await context.close();
   },
-  sw: async ({ context }, use) => {
+  sw: async ({ context }, use, testInfo) => {
     const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    const log: string[] = [];
+    sw.on("console", (m) => log.push(`${new Date().toISOString()} ${m.type()} ${m.text()}`));
     await use(sw);
+    // CI-only flakes leave no page snapshot of the worker: its log and YOLO state go in the uploaded results.
+    if (testInfo.status !== testInfo.expectedStatus) {
+      const state = await sw
+        .evaluate(async () => {
+          const all = await chrome.storage.local.get();
+          const session = await chrome.storage.session.get();
+          const tabs = (await chrome.tabs.query({})).map((t) => `${t.id} ${t.active ? "active" : ""} ${t.url}`);
+          return {
+            tabs,
+            session,
+            ...Object.fromEntries(Object.entries(all).filter(([k]) => /^(yolo|applications)/.test(k))),
+          };
+        })
+        .catch((e: Error) => ({ error: e.message }));
+      writeFileSync(testInfo.outputPath("sw.log"), `${log.join("\n")}\n\n${JSON.stringify(state, null, 2)}`);
+    }
   },
   page: async ({ context, sw }, use) => {
     void sw;

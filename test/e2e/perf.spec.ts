@@ -1,6 +1,8 @@
 import { BASE, expect, fillPage, seed, test, waitDone } from "./extension";
 
 // §19 budgets with the mock at 0 ms latency, read from the overlay's stage timing log.
+// A loaded CI runner spikes one timing now and then; a real regression fails every attempt.
+test.describe.configure({ retries: 2 });
 test("performance budgets and timing log", async ({ page, sw }) => {
   await seed(sw, { caps: true });
   await page.goto(BASE + "plain.html");
