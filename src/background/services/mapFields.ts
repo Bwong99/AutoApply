@@ -1876,6 +1876,43 @@ function startOnDecision(f: FieldDescriptor, prefs: Profile["preferences"]): Dec
   return yesNoDecision(f, ok, ["preferences.earliestStartDate", "preferences.availableUntil"], true);
 }
 
+const RE_MONTH_YEAR =
+  /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+(?:\d{1,2}(?:st|nd|rd|th)?,?\s+)?(20\d\d)\b/gi;
+
+/**
+ * "The internship start date will be in May 2027 and will end in May 2028. (Ending in Aug 2028 if 16 months) Are you
+ * available for work within this timeframe?": Yes when one of the windows it offers (the first date to each later
+ * one) fits the profile's earliest start to available-until, by month. Celestica's got "No", which rejects. A job
+ * after the internship is fullTimeAfterDecision's; a start date alone is startOnDecision's.
+ */
+export function windowDecision(f: FieldDescriptor, prefs: Profile["preferences"]): Decision | null {
+  const { earliestStartDate: from, availableUntil: to } = prefs;
+  if (isMulti(f) || !to || !/\bavailab|\bable to (work|commit|complete)\b|\bcommit\b/i.test(f.label)) return null;
+  if (/\bavailable to (start|begin)\b|\bstart\w* between\b/i.test(f.label)) return null;
+  if (!/\b(end\w*|finish\w*|conclud\w*|until|through|thru|till)\b|\bfrom\b[^?]*\bto\b/i.test(f.label)) return null;
+  const stint = f.label.replace(RE_LASTING_STINT, " ");
+  if (RE_LASTING.test(stint) || RE_AFTER_INTERNSHIP.test(stint) || RE_RETURN_OFFER.test(stint)) return null;
+  // The asking sentence, without a lead-in aside: "(Ending in Aug 2028 if 16 months) Are you available …?".
+  const q = (
+    f.label
+      .split(/(?<=[.?!])\s+/)
+      .filter((s) => s.includes("?"))
+      .pop() ?? f.label
+  ).replace(/^\([^)]*\)\s*/, "");
+  if (RE_NEGATED.test(q)) return null;
+  // shortcut: named months only ("May 2027"); seasons or "05/2027" stay with the model.
+  const months = [...f.label.matchAll(RE_MONTH_YEAR)].map(
+    ([, mon, year]) => Number(year) * 12 + MONTHS.indexOf(mon.toLowerCase()),
+  );
+  const [start, ...ends] = months;
+  if (!ends.length || ends.some((e) => e <= start)) return null;
+  const month = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7)) - 1;
+  const today = todayIso();
+  const earliest = month(from && from > today ? from : today);
+  const ok = start >= earliest && ends.some((e) => e <= month(to));
+  return yesNoDecision({ ...f, label: q }, ok, ["preferences.earliestStartDate", "preferences.availableUntil"]);
+}
+
 /**
  * "How many months are you available?" in a text box, from the earliest start to the available-until date. Binance's
  * got "12 months - January to December 2027" for January 2027 to May 2028.
@@ -2712,6 +2749,7 @@ export function localDecisions(input: MapInput): Map<string, Decision> {
       clearanceDecision(f, job, input.profile) ??
       sinDecision(f, input.profile.workAuthorization) ??
       fullTimeAfterDecision(f, input.profile) ??
+      windowDecision(f, input.profile.preferences) ??
       // Not the candidate's own country for an unknown job's: the question it follows up may name one.
       currentStatusDecision(f, workCountry(f.label, home, job), input.profile.workAuthorization.entries) ??
       workAuthDecision(f, countries.get(f.id), input.profile.workAuthorization.entries) ??

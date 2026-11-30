@@ -3010,6 +3010,77 @@ describe("mapFields chunking and splitting (§10.7)", () => {
     expect(await ask(fullTime, "select", months)).toBe("June");
   });
 
+  it("answers an internship window by the profile's availability dates, by month", async () => {
+    // The model says No to everything: each answer below is the local rule's.
+    const gemini = {
+      call: async (s: { payload: { fields?: FieldDescriptor[]; items?: { fieldId: string }[] } }) => {
+        const decisions = (s.payload.fields ?? []).map((f) => ({
+          fieldId: f.id,
+          action: "fill",
+          intendedAnswer: "No",
+          optionIndexes: [1],
+          confidence: "high",
+          sources: ["preferences"],
+        }));
+        const choices = (s.payload.items ?? []).map((i) => ({
+          fieldId: i.fieldId,
+          optionIndexes: [1],
+          confidence: "high",
+        }));
+        return { data: { decisions, choices }, usedModel: "m", keyLabel: "k" };
+      },
+    } as unknown as Gemini;
+    const ctx = { ai: gemini, settings: defaultSettings(), model: "m", fallback: null };
+    const profile = emptyProfile();
+    profile.preferences.earliestStartDate = "2027-01-01";
+    profile.preferences.availableUntil = "2028-05-01";
+    profile.education = [{ ...emptyProfile().education[0], currentlyEnrolled: "yes", expectedGraduation: "2028-05" }];
+    // Celestica's: at least 2 years of study is not a 24-month commitment.
+    const job = {
+      text: "Must have completed at least 2 years of study and be enrolled in a co-op or internship program.",
+    } as JobContext;
+    const ask = async (label: string, kind: FieldKind = "select", options?: string[]) => {
+      const opts = options ?? (kind === "select" || kind === "radio_group" ? ["Yes", "No"] : undefined);
+      const r = await mapFields(ctx, {
+        fields: [field("w", { label, kind, options: opts })],
+        profile,
+        documents: [],
+        job,
+      });
+      const d = r.decisions[0];
+      return d.checked ?? d.intendedAnswer ?? d.text ?? d.action;
+    };
+    const celestica =
+      "The internship start date will be in May 2027 and will end in May 2028. (Ending in Aug 2028 if 16 months) Are you available for work within this timeframe?";
+    expect(await ask(celestica)).toBe("Yes");
+    expect(await ask(celestica, "radio_group")).toBe("Yes");
+    expect(await ask(celestica, "text")).toBe("Yes");
+    expect(await ask(celestica, "checkbox")).toBe(true);
+    expect(await ask(celestica, "select", ["Yes, I am available", "No, I am not available"])).toBe(
+      "Yes, I am available",
+    );
+    expect(await ask(`${celestica.replace("Are you", "I am").replace("?", ".")}`, "checkbox")).toBe(true);
+    // Only the 16-month window, past the available-until month.
+    const late =
+      "The internship will start in May 2027 and end in August 2028. Are you available for work within this timeframe?";
+    expect(await ask(late)).toBe("No");
+    expect(await ask("Are you available to work from January 2027 to April 2027?")).toBe("Yes");
+    expect(await ask("Are you available to work from September 2026 to April 2027?")).toBe("No");
+    // A job after the internship stays with the full-time rule: No, as the candidate returns to school.
+    expect(
+      await ask(
+        "Are you available to work full-time after your internship ends in August 2027, starting September 2027?",
+      ),
+    ).toBe("No");
+    // Options read late, with no job text.
+    const [c] = await chooseOptions(
+      ctx,
+      [{ fieldId: "w", question: celestica, intendedAnswer: "No", options: ["Yes", "No"], multiple: false }],
+      profile,
+    );
+    expect(c.optionIndexes).toEqual([0]);
+  });
+
   it("never says a student can start full-time before graduating, as a return to school is expected", async () => {
     // The model says Yes to everything: each answer below is the local rule's.
     const gemini = {
