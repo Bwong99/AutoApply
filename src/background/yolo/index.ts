@@ -19,6 +19,7 @@ import {
   type QueueItem,
   type Yolo,
   type YoloState,
+  YoloSchema,
 } from "../../shared/yolo";
 import { RELEVANCE_PROMPT } from "../gemini/prompts";
 import { AllKeysExhaustedError } from "../gemini/errors";
@@ -90,6 +91,7 @@ import { indeedCardsInPage, JOBRIGHT_PING } from "./sources";
 import { failSourceCheck, plainError } from "./sourceCheck";
 import { letterText, textPdf } from "./pdf";
 import { portfolioLink } from "../../shared/portfolio";
+import { heldByLocation } from "./filter";
 import {
   adoptTab,
   credit,
@@ -508,6 +510,9 @@ async function pump() {
         await setState({ pauseReason: "Batch done" });
         return void (await closeFrame().catch(() => undefined));
       }
+      // Jobs held for other Locations wait: with nothing else queued, discovery tops it up as for an empty queue.
+      if (queue.every((i) => heldByLocation(i, yolo)))
+        return void ((await topUp()) || (await closeFrame().catch(() => undefined)));
     }
     const ctx = await deps.serviceCtx();
     if ("error" in ctx) return void (await setState({ pauseReason: ctx.error.message }));
@@ -526,10 +531,12 @@ async function pump() {
     else
       await updateQueue((q) => {
         const ok = (i: QueueItem) => runnable(apps, i, yolo.reapplyManual);
-        const [first, ...rest] = inQueueOrder(q.filter(ok), yolo);
+        const live = inQueueOrder(q.filter(ok), yolo);
+        // Held jobs (other Locations) keep their place in the queue.
+        const first = live.find((i) => !heldByLocation(i, yolo));
         item = first;
         // Its other copies too: a requeued copy would skip the already-applied check above.
-        return rest.filter((i) => i.key !== first?.key);
+        return live.filter((i) => i !== first && i.key !== first?.key);
       });
     if (!item) return;
     await setState({ pauseReason: "" });
@@ -1264,6 +1271,13 @@ export const yoloHandlers: { [T in Message["type"]]?: Handler<T> } = {
       appliedBatch: submittedSince(apps, state.batchAt),
       batchSize: yolo.batchSize,
       queued: queue.length,
+      held: queue.filter((i) => heldByLocation(i, yolo)).length,
+      search: {
+        queries: yolo.queries,
+        locations: yolo.locations,
+        remoteOk: yolo.remoteOk,
+        batchSize: yolo.batchSize,
+      },
       tabJobs: (await tabJobs()).length,
       tabRun: run?.item.tabId !== undefined,
       tabsReading: tabsReading(),
@@ -1306,6 +1320,14 @@ export const yoloHandlers: { [T in Message["type"]]?: Handler<T> } = {
     return { ok: true };
   },
 
+  /** The popup's search settings, edited before a run: saved like YOLO settings' own. */
+  async YOLO_SET_SEARCH({ search }) {
+    const { queries, locations, remoteOk, batchSize } = search;
+    yolo = YoloSchema.parse({ ...yolo, queries, locations, remoteOk, batchSize });
+    await store.set({ yolo });
+    return { ok: true };
+  },
+
   async YOLO_CHECK_NOW() {
     void cycle();
     return { ok: true };
@@ -1326,8 +1348,10 @@ export const yoloHandlers: { [T in Message["type"]]?: Handler<T> } = {
       return { error: { kind: "other", message: "Add a job search in YOLO settings before starting a batch." } };
     if (!yolo.batchSize)
       return { error: { kind: "other", message: "Set Applications per batch above 0 in YOLO settings." } };
-    if (!(await store.get("yoloQueue")).length)
-      return { error: { kind: "other", message: "No queued jobs to apply to." } };
+    const queue = await store.get("yoloQueue");
+    if (!queue.length) return { error: { kind: "other", message: "No queued jobs to apply to." } };
+    if (queue.every((i) => heldByLocation(i, yolo)))
+      return { error: { kind: "other", message: "No queued jobs in your current Locations." } };
     const blocked = await resumeBlocker();
     if (blocked) return { error: { kind: "other", message: blocked } };
     await resetBatch(true);

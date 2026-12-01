@@ -797,3 +797,35 @@ for (const reviewFills of [false, true]) {
     expect(mock.calls_("review")).toHaveLength(0);
   });
 }
+
+test("the popup changes YOLO's locations, searches and batch size before a run", async ({ sw, page }) => {
+  await seed(sw, { caps: true });
+  await sw.evaluate(() =>
+    chrome.storage.local.get("yolo").then(({ yolo }) =>
+      chrome.storage.local.set({
+        yolo: {
+          ...(yolo as object),
+          queries: ["Software Engineer Intern"],
+          locations: ["United States"],
+          batchSize: 3,
+        },
+      }),
+    ),
+  );
+  const id = new URL(sw.url()).host;
+  await page.goto(`chrome-extension://${id}/src/popup/index.html`);
+  const search = page.locator("details.yolo-search");
+  await expect(search.locator("summary")).toHaveText("Search: United States + remote · 1 search · 3 per batch");
+  await search.locator("summary").click();
+  await search.getByRole("button", { name: "Remove United States" }).click();
+  await search.getByLabel("Locations").fill("Canada");
+  await search.getByLabel("Locations").press("Enter");
+  await search.getByLabel("Include remote jobs").uncheck();
+  await search.getByLabel("Applications per batch").fill("5");
+  await search.getByLabel("Applications per batch").blur();
+  await expect
+    .poll(() => storage(sw, "yolo"))
+    .toMatchObject({ locations: ["Canada"], remoteOk: false, batchSize: 5, queries: ["Software Engineer Intern"] });
+  await expect(search.locator("summary")).toHaveText("Search: Canada · 1 search · 5 per batch");
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});

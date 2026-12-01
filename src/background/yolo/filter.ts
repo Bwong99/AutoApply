@@ -57,6 +57,19 @@ export function locationMatches(location: string, wanted: string[], remoteOk: bo
   });
 }
 
+/** Whether a posting is in the Locations set (or remote, when allowed). */
+export function inLocations(l: Pick<Listing, "source" | "location">, y: Pick<Yolo, "locations" | "remoteOk">): boolean {
+  // A career site the user pasted is already their own search: its pages rarely state where each job is.
+  return (l.source === "careers" && !l.location) || locationMatches(l.location, y.locations, y.remoteOk);
+}
+
+/**
+ * A queued job held back because the Locations changed since it was found (US jobs while searching Canada): it stays
+ * queued for when they change back. Jobs the user queued by hand are theirs to apply to wherever they are.
+ */
+export const heldByLocation = (i: Pick<Listing, "source" | "location">, y: Pick<Yolo, "locations" | "remoteOk">) =>
+  i.source !== "added" && !inLocations(i, y);
+
 /** Why a posting is not for this user, or null when it is. */
 export function rejectReason(l: Listing, y: Yolo, now = Date.now()): string | null {
   if (l.easyApply) return "Easy Apply (not supported yet)";
@@ -68,9 +81,7 @@ export function rejectReason(l: Listing, y: Yolo, now = Date.now()): string | nu
   if (bad) return `Title has "${bad}"`;
   const company = normalize(l.company);
   if (y.skipCompanies.some((c) => normalize(c) === company)) return "Company skipped";
-  // A career site the user pasted is already their own search: its pages rarely state where each job is.
-  if (!(l.source === "careers" && !l.location) && !locationMatches(l.location, y.locations, y.remoteOk))
-    return "Location";
+  if (!inLocations(l, y)) return "Location";
   if (l.postedAt && now - l.postedAt > y.postedWithinDays * 86400e3) return "Too old";
   return null;
 }

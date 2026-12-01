@@ -1142,6 +1142,24 @@ main:has(.applications-table-scroll) {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.popup .yolo-search {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.popup .yolo-search summary {
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.popup .yolo-search[open] summary {
+  margin-bottom: 8px;
+}
+.popup .yolo-search .field:last-child {
+  margin-bottom: 0;
+}
 .popup .links {
   display: flex;
   gap: 14px;

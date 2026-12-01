@@ -282,6 +282,9 @@ export type YoloState = z.infer<typeof YoloStateSchema>;
 export type TabsRead =
   { added: number; others: number; skipped: { label: string; reason: string }[] } | { error: string };
 
+/** The YOLO settings the popup edits before a run. */
+export type YoloSearch = Pick<Yolo, "queries" | "locations" | "remoteOk" | "batchSize">;
+
 export interface YoloStatus {
   enabled: boolean;
   /** Search queries set: YOLO has something to look for. */
@@ -289,6 +292,10 @@ export interface YoloStatus {
   appliedBatch: number;
   batchSize: number;
   queued: number;
+  /** Queued jobs held back for being outside the current Locations (background/yolo/filter.ts heldByLocation). */
+  held?: number;
+  /** What the popup lets the user change before a run. */
+  search?: YoloSearch;
   /** Job tabs (popup "YOLO apply to job tabs") not started yet, and whether one is being applied to now. */
   tabJobs?: number;
   tabRun?: boolean;

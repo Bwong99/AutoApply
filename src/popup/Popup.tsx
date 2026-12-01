@@ -3,6 +3,7 @@ import { ensureContentScript, isErr, send, type TabStatusResponse } from "../sha
 import { formatTime } from "../shared/time";
 import type { StatusCounts } from "../shared/types";
 import type { YoloStatus } from "../shared/yolo";
+import { YoloSearchEditor } from "./YoloSearch";
 
 export function statusText(r: TabStatusResponse | null): string {
   const frames = Object.values(r?.status?.frames ?? {});
@@ -36,7 +37,7 @@ export function yoloText(y: YoloStatus): string {
     line([
       y.pendingReviews ? `${y.pendingReviews} awaiting your review` : "",
       y.queueOnlyBatch ? "Queued jobs only this batch" : "",
-      y.queued ? `${y.queued} queued` : "",
+      y.queued ? `${y.queued} queued${y.held ? ` (${y.held} held: other locations)` : ""}` : "",
       y.needsYou ? `${y.needsYou} need you` : "",
       y.paused,
     ]),
@@ -206,6 +207,9 @@ export function Popup() {
             </span>
           ))}
         </button>
+      )}
+      {yolo?.search && (
+        <YoloSearchEditor search={yolo.search} onSaved={() => void send({ type: "YOLO_STATUS" }).then(setYolo)} />
       )}
       {yolo?.enabled && !!yolo.sourceProblems && (
         <p class="help err">

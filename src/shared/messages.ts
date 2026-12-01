@@ -19,7 +19,7 @@ import type {
   Settings,
   TabStatus,
 } from "./types";
-import type { FORGETTABLE, Guess, REAL_INPUT, RESUMABLE, YoloStatus } from "./yolo";
+import type { FORGETTABLE, Guess, REAL_INPUT, RESUMABLE, YoloSearch, YoloStatus } from "./yolo";
 
 /** What a YOLO driver reads off its page; the background decides what kind of step that is (yolo/classify.ts). */
 export interface PageFacts {
@@ -153,6 +153,8 @@ export type Message =
   // popup / O → B
   | { type: "YOLO_STATUS" }
   | { type: "YOLO_SET"; enabled: boolean }
+  /** The popup's search settings, edited before a run. */
+  | { type: "YOLO_SET_SEARCH"; search: YoloSearch }
   | { type: "YOLO_CHECK_NOW" }
   | { type: "YOLO_FORCE_BATCH" }
   | { type: "YOLO_APPLY_QUEUED" }
@@ -324,6 +326,7 @@ export interface Responses {
   YOLO_HOST_NAVIGATE: Ok;
   YOLO_STATUS: YoloStatus;
   YOLO_SET: Ok | Err;
+  YOLO_SET_SEARCH: Ok;
   YOLO_CHECK_NOW: Ok;
   YOLO_FORCE_BATCH: Ok | Err;
   YOLO_APPLY_QUEUED: Ok | Err;

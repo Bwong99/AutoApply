@@ -33,7 +33,7 @@ import {
   sameTitle,
   workdayPosted,
 } from "../../src/background/yolo/careers";
-import { locationMatches, rejectReason, titleMatches } from "../../src/background/yolo/filter";
+import { heldByLocation, locationMatches, rejectReason, titleMatches } from "../../src/background/yolo/filter";
 import { loadPlaces, PLACES_FILE } from "../../src/background/yolo/places";
 import {
   connectGmail,
@@ -707,6 +707,17 @@ describe("filters", () => {
     // Each half alone is not the role.
     expect(titleMatches("Stack Overflow Intern", "fullstack intern")).toBe(false);
     expect(titleMatches("Back Office Intern", "backend intern")).toBe(false);
+  });
+
+  it("holds queued jobs outside the Locations, never the user's own or a career site's unplaced ones", () => {
+    const y = { locations: ["Canada"], remoteOk: true };
+    expect(heldByLocation({ source: "feeds", location: "Seattle, WA" }, y)).toBe(true);
+    expect(heldByLocation({ source: "feeds", location: "Vancouver, BC" }, y)).toBe(false);
+    expect(heldByLocation({ source: "feeds", location: "Remote - Canada" }, y)).toBe(false);
+    expect(heldByLocation({ source: "added", location: "Seattle, WA" }, y)).toBe(false);
+    expect(heldByLocation({ source: "careers", location: "" }, y)).toBe(false);
+    // No Locations: anywhere.
+    expect(heldByLocation({ source: "feeds", location: "Seattle, WA" }, { locations: [], remoteOk: true })).toBe(false);
   });
 
   it("matches places by country, city or remote", () => {

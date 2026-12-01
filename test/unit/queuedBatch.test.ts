@@ -109,6 +109,48 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("apply queued jobs", () => {
+  it("holds queued jobs outside the current Locations in the queue, and applies to the rest and to yours", async () => {
+    await setup({ locations: ["Canada"], remoteOk: false });
+    const at = (key: string, location: string, postedAt: number, source = "feeds") =>
+      QueueItemSchema.parse({ key, url: `https://example.com/${key}`, company: key, location, postedAt, source });
+    const queue = [
+      at("seattle", "Seattle, WA", 4),
+      at("toronto", "Toronto, ON", 3),
+      at("mine", "New York, NY", 2, "added"),
+      at("austin", "Austin, TX", 1),
+    ];
+    await chrome.storage.local.set({ yoloQueue: queue });
+    expect(await status()).toMatchObject({
+      queued: 4,
+      held: 2,
+      search: { queries: ["Engineer"], locations: ["Canada"], remoteOk: false, batchSize: 2 },
+    });
+    await request();
+    // Jobs queued by hand go first (addedPlacement "front").
+    await submitted(await running("mine"));
+    await submitted(await running("toronto"));
+    await vi.waitFor(async () => expect((await status()).paused).toBe("Batch done"));
+    const left = (await chrome.storage.local.get<{ yoloQueue: { key: string }[] }>("yoloQueue")).yoloQueue;
+    expect(left.map((j) => j.key)).toEqual(["seattle", "austin"]);
+    // Only held jobs left: nothing to start.
+    expect(await request()).toEqual({ error: { kind: "other", message: "No queued jobs in your current Locations." } });
+    // Switched back to the US: they're applied to again.
+    expect(
+      await coordinator.yoloHandlers.YOLO_SET_SEARCH!(
+        {
+          type: "YOLO_SET_SEARCH",
+          search: { queries: ["Engineer"], locations: ["United States"], remoteOk: false, batchSize: 2 },
+        },
+        {},
+      ),
+    ).toEqual({ ok: true });
+    expect(await status()).toMatchObject({ held: 0, search: { locations: ["United States"] } });
+    expect((await chrome.storage.local.get<{ yolo: Yolo }>("yolo")).yolo).toMatchObject({
+      locations: ["United States"],
+      boards: ["indeed"],
+    });
+  });
+
   it("stops and requeues an active application when the discovery relevance check hits a usage limit", async () => {
     // Import after resetModules, so the coordinator and test use the same error class.
     const { ClaudeLimitError } = await import("../../src/background/gemini/errors");
