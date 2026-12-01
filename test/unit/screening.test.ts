@@ -105,6 +105,26 @@ describe("screening thresholds", () => {
     ).toMatchObject({ text: "3" });
   });
 
+  it("never reads years of study as an internship's length", () => {
+    const p = emptyProfile();
+    p.coop.acceptableTermLengths = ["All"];
+    p.preferences.earliestStartDate = "2099-01-01";
+    p.preferences.availableUntil = "2100-05-01";
+    const ask = field("Are you available for a 16 months internship?", { kind: "select", options: ["Yes", "No"] });
+    for (const text of [
+      "Must have completed at least 2 years of study and be enrolled in an internship program.",
+      "Applicants need 2 years of university and an internship program.",
+    ])
+      expect(screeningDecision(ask, p, job(text))).toBeNull();
+    // A commitment in the same sentence still counts.
+    expect(
+      screeningDecision(ask, p, job("After 2 years of university, the internship requires at least 20 months.")),
+    ).toMatchObject({ intendedAnswer: "No" });
+    expect(
+      screeningDecision(ask, p, job("Students must complete a 12 month internship, which is required.")),
+    ).toMatchObject({ intendedAnswer: "Yes" });
+  });
+
   it("converts requirement units and handles decimal and word amounts", () => {
     expect(
       screeningDecision(field("How many months of experience with React? We require 3 years."), emptyProfile()),

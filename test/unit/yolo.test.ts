@@ -206,6 +206,12 @@ describe("job keys", () => {
       jobKey(`https://jobs.lever.co/upscale-ai/${u}`),
     );
     expect(jobKey(`https://jobs.ashbyhq.com/1password/${u}/application?embed=true`)).toBe(`ashby:${u}`);
+    // Each SmartRecruiters form is its own job, not one "company" key for all of them.
+    const form = (id: string) =>
+      jobKey(`https://jobs.smartrecruiters.com/oneclick-ui/company/SAPITBusinessSysteme/publication/${id}?dcr_ci=x`);
+    expect(form("92f5be8c-8fa3-40b7-9034-f2a70c5d102a")).toBe("sr:92f5be8c-8fa3-40b7-9034-f2a70c5d102a");
+    expect(form("92f5be8c-8fa3-40b7-9034-f2a70c5d102a")).not.toBe(form("84a6b101-f480-412f-88ba-6a73ba1787bd"));
+    expect(jobKey("https://jobs.smartrecruiters.com/SAP/744000163521549-sap-ixp-intern")).toBe("sr:744000163521549");
     expect(jobKey("https://ca.linkedin.com/jobs/view/software-engineer-intern-at-lyft-4466425159?position=1")).toBe(
       "linkedin:4466425159",
     );
@@ -862,6 +868,7 @@ describe("verification emails", () => {
     expect(extract("<p>Your verification code is: <b>482913</b></p><p>Ref 2026</p>", "code")).toBe("482913");
     expect(extract("Use passcode X7K2QP to sign in", "code")).toBe("X7K2QP");
     expect(extract("Hello there", "code")).toBeNull();
+    expect(extract("Req 15658. Your one-time password is: Q7ZK2M41", "code")).toBe("Q7ZK2M41");
   });
 });
 
@@ -1957,5 +1964,15 @@ describe("embedded steps", () => {
     const reset = { ...page, path: "/career", passwords: 2, fields: 2 };
     expect(kindOf({ ...reset, headings: "Career Opportunities: Password Reset" }, false)).toBe("reset");
     expect(kindOf({ ...reset, headings: "Career Opportunities: Create an Account" }, false)).toBe("signup");
+    // SuccessFactors' sign-up then asks for an emailed passcode in a password box, under the same heading (Bombardier):
+    // typing the account password there was refused, and the run went to "Forgot password".
+    const passcode = {
+      ...page,
+      path: "/career",
+      headings: "Career Opportunities: Create an Account",
+      text: "Email Address: a@b.com We’ve sent a one-time password to your email address. *Passcode: Show Continue",
+      codeInput: true,
+    };
+    expect(kindOf(passcode, false)).toBe("verify");
   });
 });

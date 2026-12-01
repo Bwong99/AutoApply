@@ -47,7 +47,7 @@ async function setup(config: Partial<Yolo> = {}, state = {}, ctx = {} as Service
   vi.spyOn(discovery, "discover").mockResolvedValue(0);
   coordinator = await import("../../src/background/yolo");
   runner = await import("../../src/background/yolo/runner");
-  await coordinator.initYolo({ logLimit: () => 0, serviceCtx: async () => ctx });
+  await coordinator.initYolo({ serviceCtx: async () => ctx });
 }
 
 async function running(key: string) {
@@ -107,6 +107,28 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("worker start", () => {
+  it("a YOLO change made while the worker reads its settings wins over the stale read", async () => {
+    const yolo = { ...defaultYolo(), queries: ["Engineer"], boards: [], feeds: [] };
+    await chrome.storage.local.set({ yolo });
+    coordinator = await import("../../src/background/yolo");
+    runner = await import("../../src/background/yolo/runner");
+    const get = chrome.storage.local.get.bind(chrome.storage.local);
+    let turnOn = true;
+    // The read sees YOLO off; the change turning it on lands before that read resolves.
+    vi.spyOn(chrome.storage.local, "get").mockImplementation((async (keys: string | string[]) => {
+      const out = await get(keys);
+      if (turnOn && [keys].flat().includes("yolo")) {
+        turnOn = false;
+        await chrome.storage.local.set({ yolo: { ...yolo, enabled: true } });
+      }
+      return out;
+    }) as typeof chrome.storage.local.get);
+    await coordinator.initYolo({ serviceCtx: async () => ({}) as ServiceCtx });
+    expect(await status()).toMatchObject({ enabled: true });
+  });
+});
 
 describe("apply queued jobs", () => {
   it("stops and requeues an active application when the discovery relevance check hits a usage limit", async () => {
@@ -177,7 +199,7 @@ describe("apply queued jobs", () => {
     vi.spyOn(discovery, "discover").mockResolvedValue(0);
     coordinator = await import("../../src/background/yolo");
     runner = await import("../../src/background/yolo/runner");
-    await coordinator.initYolo({ logLimit: () => 0, serviceCtx: async () => ({}) as ServiceCtx });
+    await coordinator.initYolo({ serviceCtx: async () => ({}) as ServiceCtx });
     await submitted(first);
     await vi.waitFor(() =>
       expect(chrome.declarativeNetRequest.updateSessionRules).toHaveBeenCalledWith({ removeRuleIds: [9001] }),

@@ -52,11 +52,8 @@ test("import preview groups settings, compares all values, and only imports chec
   await page.getByRole("button", { name: "Select none", exact: true }).click();
   await expect(page.getByRole("button", { name: "Import 0 selected changes", exact: true })).toBeDisabled();
   await page.getByRole("checkbox", { name: "Replace First name", exact: true }).check();
-  expect(
-    await page
-      .getByRole("checkbox", { name: "Profile", exact: true })
-      .evaluate((el: HTMLInputElement) => el.indeterminate),
-  ).toBe(true);
+  // Set in an effect after the render that checks the box: retried, not read once.
+  await expect(page.getByRole("checkbox", { name: "Profile", exact: true })).toHaveJSProperty("indeterminate", true);
   await page.getByLabel("Search changes", { exact: true }).fill("first name");
   await expect(page.locator(".import-change")).toHaveCount(1);
   await page.getByLabel("Search changes", { exact: true }).fill("");

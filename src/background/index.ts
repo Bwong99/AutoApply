@@ -77,12 +77,10 @@ const gemini = createGemini({
     persistCaps();
   },
   concurrency: () => settings.maxConcurrentRequests,
-  debug: () => settings.debugLogging,
 });
 
 const claude = createClaude({
   concurrency: () => settings.maxConcurrentRequests,
-  debug: () => settings.debugLogging,
   onSetupError: () => void store.set({ claudeReady: false }),
 });
 const claudeLabel = (t: ClaudeTask) => `Claude (${t.model || "default"})`;
@@ -100,7 +98,7 @@ async function modelName(id: string | null): Promise<string | null> {
 }
 const CLAUDE_MAP_FIELDS = 6;
 
-const ready = (async () => {
+const started = (async () => {
   // Listen before reading, and let anything that changes meanwhile win over the initial read.
   const changed = new Set<string>();
   store.onChange(["settings", "apiKeys", "modelCapabilities"], (c) => {
@@ -119,11 +117,12 @@ const ready = (async () => {
   if (!changed.has("settings")) settings = s.settings;
   pool.setKeys(changed.has("apiKeys") ? pool.keys : s.apiKeys, s.keyState);
   caps = { ...s.modelCapabilities, ...caps };
-  await initYolo({
-    serviceCtx: (task) => serviceCtx(undefined, task),
-    logLimit: () => (settings.debugLogging ? settings.debugLogLimit : 0),
-  });
 })();
+// In the worker's first turn: the storage change or alarm that woke it reaches only listeners added by then.
+const ready = initYolo({
+  started,
+  serviceCtx: (task) => serviceCtx(undefined, task),
+});
 
 // ---------- helpers ----------
 /** What the AI is offered in AI tailor mode, for a file field it decides wants the résumé. */

@@ -29,7 +29,7 @@ function ownApplication(href: string): boolean {
  * run would press, its controls all leading one place). Not a job list, an article, or a credit card's "Apply now".
  */
 function postingPage(): boolean {
-  const ld = postingFacts(document);
+  const ld = postingFacts(document, location);
   if (ld.company && ld.title) return true;
   if (!jobAddress(location)) return false;
   const el = findApply();
@@ -82,7 +82,7 @@ export function tabJob(): Responses["READ_JOB_TAB"] {
   const posting = postingPage();
   if (!posting && !(jobAddress(location) && (document.querySelector('input[type="file"]') || embeddedForm())))
     return null;
-  const ld = postingFacts(document);
+  const ld = postingFacts(document, location);
   const meta = (p: string) => document.querySelector<HTMLMetaElement>(`meta[property="${p}"]`)?.content ?? "";
   const text = (s: string) => collapse(s).slice(0, 200);
   // The heading shown: SmartRecruiters' first <h1> is a hidden "Sorry, Internet Explorer 11 is no longer supported".

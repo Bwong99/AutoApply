@@ -5,7 +5,14 @@ import { screeningDecision } from "../../shared/screening";
 import { BadOutputError, BlockedError } from "../gemini/errors";
 import { CHOOSE_OPTIONS_PROMPT } from "../gemini/prompts";
 import { CHOOSE_SCHEMA, ChooseZ } from "../gemini/schemas";
-import { compactProfile, fullTimeAfterDecision, numbered, withoutEssayStyle, type ServiceCtx } from "./mapFields";
+import {
+  compactProfile,
+  fullTimeAfterDecision,
+  numbered,
+  windowDecision,
+  withoutEssayStyle,
+  type ServiceCtx,
+} from "./mapFields";
 
 export function validateChoices(items: ChooseItem[], raw: Choice[]): Choice[] {
   const byId = new Map(items.map((i) => [i.fieldId, i]));
@@ -38,7 +45,8 @@ export async function chooseOptions(ctx: ServiceCtx, items: ChooseItem[], profil
       optionsKnown: true,
       required: true,
     };
-    const d = screeningDecision(f, profile) ?? fullTimeAfterDecision(f, profile);
+    const d =
+      windowDecision(f, profile.preferences) ?? screeningDecision(f, profile) ?? fullTimeAfterDecision(f, profile);
     if (d)
       local.set(i.fieldId, { fieldId: i.fieldId, optionIndexes: d.optionIndexes ?? null, confidence: d.confidence });
   }

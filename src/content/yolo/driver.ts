@@ -15,9 +15,9 @@ import {
   awaitReset,
   emailSignIn,
   findSignup,
-  forgotPassword,
   handleAuth,
   handleVerify,
+  refusedAccount,
   setLogin,
   siteKey,
 } from "./auth";
@@ -64,8 +64,6 @@ export interface DriverDeps {
   email(): string;
   /** Every field shown on the page and its answer, blank or not, keyed by document and field. */
   answers(): Record<string, Guess>;
-  /** Debug logging is on: each page's answers go to the background's log of the run. */
-  debug: boolean;
   /** Shares the posting's description and pay before the run leaves its page, for later pages' answers. */
   posting(): Promise<void>;
   /** The same for a posting the run went past, read from its address. */
@@ -390,7 +388,7 @@ export async function drive(deps: DriverDeps): Promise<void | "parked"> {
           // sign-in after asking for that email: its link.
           const r =
             (kind === "signin" && (await awaitReset())) ||
-            (step.refused ? await forgotPassword() : await handleAuth(kind, fill));
+            (step.refused ? await refusedAccount(kind) : await handleAuth(kind, fill));
           if ("fail" in r) {
             // A button its wording rules miss ("Create a new account"): the navigator's press, then the step again.
             const n = await navigateOn(`Account step: ${r.fail}`, facts, before);
@@ -455,7 +453,7 @@ export async function drive(deps: DriverDeps): Promise<void | "parked"> {
           // Now: a Submit that loads the confirmation page would take this page's guesses with it.
           await send({
             type: "YOLO_ANSWERS",
-            answers: deps.debug ? deps.answers() : {},
+            answers: deps.answers(),
             guesses: deps.guesses(),
             hasGuessedAnswers: deps.hasGuessedAnswers?.() ?? false,
           }).catch(() => undefined);

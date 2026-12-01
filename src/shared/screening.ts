@@ -119,12 +119,23 @@ export function availableMonths(prefs: Profile["preferences"]): number {
   return Math.max(0, (y2 - y1) * 12 + m2 - m1 - (d2 < d1 ? 1 : 0));
 }
 
+/**
+ * Schooling done, not time to work: "completed at least 2 years of study", "2 years of university". Read as a
+ * 24-month availability minimum, Celestica's internship window got "No".
+ */
+const RE_STUDY_LENGTH = new RegExp(
+  String.raw`\b(?:completed|finished)\b[^.!?;\n]{0,30}?\b${NUM}\s*[- ]?${UNIT}(?:\s+(?:of|in)\s+\S+)?|\b${NUM}\s*[- ]?${UNIT}\s+(?:of|in)\s+(?:(?:your|their|an?|the)\s+)?(?:[a-z-]+\s+)?(?:stud(?:y|ies)|school\w*|universit\w*|college|post-?secondary|education|degrees?|undergrad\w*|coursework|academic\w*)\b`,
+  "gi",
+);
+
 /** A posting's requirement must name the subject of the question, not a different skill. */
 function jobMinimums(label: string, job: JobContext | null, kind: "experience" | "availability"): number[] {
   if (!job) return [];
   const sentences = defang(job.text || job.header || "").split(/[!?;\n]|\.(?:\s|$)/);
   if (kind === "availability")
-    return sentences.filter((s) => /\b(internships?|terms?|duration|availab\w*)\b/i.test(s)).flatMap(minimums);
+    return sentences
+      .filter((s) => /\b(internships?|terms?|duration|availab\w*)\b/i.test(s))
+      .flatMap((s) => minimums(s.replace(RE_STUDY_LENGTH, " ")));
   const subject = skillOf(label);
   if (!subject) return [];
   const values = sentences
